@@ -15,6 +15,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   none, and set `defaultScope` to a non-empty string. Tokens already minted with
   scope `""` keep it: `validate` and `revoke` still find them only when called
   with scope `""`, so pass that until they expire, or reissue them.
+- **Breaking:** `mint` rejects a `tokenHash` longer than 128 characters
+  (`INVALID_TOKEN_HASH`; a SHA-512 hex digest is exactly 128) and a `scope` or
+  `resourceRef` longer than 256 UTF-16 code units, i.e. JavaScript string
+  length (`INVALID_SCOPE` / `INVALID_RESOURCE_REF`); 0.1.0 accepted them. The
+  error codes are unchanged, and `Tokens.mint` always sends a valid hash.
+  Migration: keep scopes short, and hash a long resource id (for example to a
+  64-character SHA-256 hex string) before passing it as `resourceRef`. Rows
+  stored earlier with a longer `scope` or `resourceRef` stay readable and
+  revocable: `validate`, `list`, `getMetadata`, `revoke` and `prune` still find
+  them, no function rewrites `scope` or `resourceRef` (`revoke` only sets
+  `revoked`), so such a row keeps its value until it expires and is pruned.
+  Only new mints are capped.
 - Inputs that 0.1.0 accepted but that produced broken tokens or results now
   throw a `ConvexError` (see Fixed): `maxTtlMs` NaN, zero or negative
   (`INVALID_TTL`), a duplicate `tokenHash` (`DUPLICATE_TOKEN_HASH`), a NaN
@@ -30,11 +42,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **Breaking:** `mint` rejects a `tokenHash` longer than 128 characters (`INVALID_TOKEN_HASH`) and a
-  `scope` or `resourceRef` longer than 256 characters (`INVALID_SCOPE` / `INVALID_RESOURCE_REF`),
-  bounding stored row and index-key size. These values were accepted before; the client's
-  `hashToken` output (64 or 128 hex characters) is unaffected, but direct callers with longer values
-  must change them before upgrading.
 - `mint` rejects a `maxTtlMs` that is NaN, zero or negative with
   `ConvexError({ code: "INVALID_TTL" })`; a NaN ceiling produced a NaN
   `expiresAt`, i.e. a token that never expired.

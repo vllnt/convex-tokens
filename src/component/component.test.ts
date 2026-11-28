@@ -110,22 +110,6 @@ describe("tokens component — input validation", () => {
     await expect(t.mutation(api.mutations.mint, base)).resolves.toBeTruthy();
   });
 
-  test("mint accepts SHA-512 length and 256-character refs, rejects longer", async () => {
-    const t = setup();
-    const ref = "r".repeat(256);
-    await expect(
-      t.mutation(api.mutations.mint, { ...base, tokenHash: "b".repeat(128), scope: ref, resourceRef: ref }),
-    ).resolves.toBeTruthy();
-    expect(await codeOf(t.mutation(api.mutations.mint, { ...base, tokenHash: "c".repeat(129) }))).toBe(
-      "INVALID_TOKEN_HASH",
-    );
-    expect(await codeOf(t.mutation(api.mutations.mint, { ...base, scope: `${ref}x` }))).toBe("INVALID_SCOPE");
-    expect(await codeOf(t.mutation(api.mutations.mint, { ...base, resourceRef: `${ref}x` }))).toBe(
-      "INVALID_RESOURCE_REF",
-    );
-    expect(await t.run((ctx) => ctx.db.query("tokens").collect())).toHaveLength(1);
-  });
-
   test("mint rejects a NaN, zero or negative maxTtlMs (a NaN expiry would never lapse)", async () => {
     const t = setup();
     for (const maxTtlMs of [Number.NaN, 0, -1]) {
@@ -241,5 +225,183 @@ describe("tokens component — single-use redemption", () => {
       ),
     );
     expect(results.filter(Boolean)).toHaveLength(1);
+  });
+});
+
+describe("tokens component — mint length caps", () => {
+  const base = {
+    tokenHash: HASH,
+    scope: "global",
+    ttlMs: 86_400_000,
+    defaultTtlMs: 86_400_000,
+    maxTtlMs: LONG_TTL,
+  };
+  // Outside the BMP: one emoji is two UTF-16 code units (`"😀".length === 2`).
+  const EMOJI = "\u{1F600}";
+
+  async function rowCount(t: ReturnType<typeof setup>) {
+    return (await t.run((ctx) => ctx.db.query("tokens").collect())).length;
+  }
+
+  test("tokenHash: exactly 128 hex chars (SHA-512) passes, 129 throws INVALID_TOKEN_HASH", async () => {
+    const t = setup();
+    await expect(
+      t.mutation(api.mutations.mint, { ...base, tokenHash: "b".repeat(128) }),
+    ).resolves.toBeTruthy();
+    expect(
+      await codeOf(
+        t.mutation(api.mutations.mint, { ...base, tokenHash: "c".repeat(129) }),
+      ),
+    ).toBe("INVALID_TOKEN_HASH");
+    expect(await rowCount(t)).toBe(1);
+  });
+
+  test("scope: exactly 256 passes, 257 throws INVALID_SCOPE", async () => {
+    const t = setup();
+    await expect(
+      t.mutation(api.mutations.mint, { ...base, scope: "s".repeat(256) }),
+    ).resolves.toBeTruthy();
+    expect(
+      await codeOf(
+        t.mutation(api.mutations.mint, {
+          ...base,
+          tokenHash: "b".repeat(64),
+          scope: "s".repeat(257),
+        }),
+      ),
+    ).toBe("INVALID_SCOPE");
+    expect(await rowCount(t)).toBe(1);
+  });
+
+  test("resourceRef: exactly 256 passes, 257 throws INVALID_RESOURCE_REF", async () => {
+    const t = setup();
+    await expect(
+      t.mutation(api.mutations.mint, { ...base, resourceRef: "r".repeat(256) }),
+    ).resolves.toBeTruthy();
+    expect(
+      await codeOf(
+        t.mutation(api.mutations.mint, {
+          ...base,
+          tokenHash: "b".repeat(64),
+          resourceRef: "r".repeat(257),
+        }),
+      ),
+    ).toBe("INVALID_RESOURCE_REF");
+    expect(await rowCount(t)).toBe(1);
+  });
+
+  test("length counts UTF-16 code units: 128 emoji (256 units) pass, 129 or 256 emoji throw", async () => {
+    const t = setup();
+    expect(EMOJI.repeat(128)).toHaveLength(256);
+    await expect(
+      t.mutation(api.mutations.mint, {
+        ...base,
+        scope: EMOJI.repeat(128),
+        resourceRef: EMOJI.repeat(128),
+      }),
+    ).resolves.toBeTruthy();
+    for (const count of [129, 256]) {
+      const value = EMOJI.repeat(count);
+      expect(
+        await codeOf(
+          t.mutation(api.mutations.mint, {
+            ...base,
+            tokenHash: "b".repeat(64),
+            scope: value,
+          }),
+        ),
+      ).toBe("INVALID_SCOPE");
+      expect(
+        await codeOf(
+          t.mutation(api.mutations.mint, {
+            ...base,
+            tokenHash: "b".repeat(64),
+            resourceRef: value,
+          }),
+        ),
+      ).toBe("INVALID_RESOURCE_REF");
+    }
+    expect(await rowCount(t)).toBe(1);
+  });
+});
+
+describe("tokens component — rows stored before the length caps", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const LONG_SCOPE = "s".repeat(300);
+  const LONG_REF = "r".repeat(300);
+
+  /** Insert a row the way an older version could have stored it. */
+  async function insertLegacy(
+    t: ReturnType<typeof setup>,
+    tokenHash: string,
+    ttlMs = 86_400_000,
+  ) {
+    return await t.run(
+      async (ctx) =>
+        await ctx.db.insert("tokens", {
+          tokenHash,
+          scope: LONG_SCOPE,
+          resourceRef: LONG_REF,
+          revoked: false,
+          expiresAt: Date.now() + ttlMs,
+          createdAt: Date.now(),
+        }),
+    );
+  }
+
+  test("validate, list and getMetadata still read a 300-character scope and resourceRef", async () => {
+    const t = setup();
+    const id = await insertLegacy(t, HASH);
+    expect(
+      await t.query(api.queries.validate, { tokenHash: HASH, scope: LONG_SCOPE }),
+    ).toEqual({ valid: true, resourceRef: LONG_REF });
+    const rows = await t.query(api.queries.list, {
+      scope: LONG_SCOPE,
+      resourceRef: LONG_REF,
+    });
+    expect(rows.map((row) => row.id)).toEqual([id]);
+    expect(await t.query(api.queries.getMetadata, { id })).toMatchObject({
+      scope: LONG_SCOPE,
+      resourceRef: LONG_REF,
+      revoked: false,
+    });
+  });
+
+  test("revoke works and leaves the long scope and resourceRef unchanged", async () => {
+    const t = setup();
+    const id = await insertLegacy(t, HASH);
+    expect(
+      await t.mutation(api.mutations.revoke, { tokenHash: HASH, scope: LONG_SCOPE }),
+    ).toBe(true);
+    expect(
+      await t.query(api.queries.validate, { tokenHash: HASH, scope: LONG_SCOPE }),
+    ).toEqual({ valid: false });
+    expect(await t.query(api.queries.getMetadata, { id })).toMatchObject({
+      scope: LONG_SCOPE,
+      resourceRef: LONG_REF,
+      revoked: true,
+    });
+  });
+
+  test("prune and pruneExpired delete it once expired", async () => {
+    const t = setup();
+    const pruned = await insertLegacy(t, HASH, 86_400_000);
+    const swept = await insertLegacy(t, "b".repeat(64), 3 * 86_400_000);
+    vi.setSystemTime(Date.now() + 2 * 86_400_000);
+    expect(await t.mutation(api.mutations.prune, { before: Date.now() })).toBe(1);
+    expect(await t.query(api.queries.getMetadata, { id: pruned })).toBeNull();
+    expect(await t.query(api.queries.getMetadata, { id: swept })).not.toBeNull();
+    vi.setSystemTime(Date.now() + 2 * 86_400_000);
+    await t.mutation(internal.mutations.pruneExpired, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.query(api.queries.getMetadata, { id: swept })).toBeNull();
   });
 });

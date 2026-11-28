@@ -13,7 +13,8 @@
 | `@vllnt/convex-tokens/_generated/component` (or `.js`)  | type `ComponentApi` (types only)                                                                                                         |
 
 The constants below are not exported from any entry point, so they cannot be
-imported; their values are fixed in `src/shared.ts`.
+imported; their values are fixed in `src/shared.ts` and, for the two length
+caps, `src/component/mutations.ts`.
 
 | Constant                       | Value                     | Used for                                                         |
 | ------------------------------ | ------------------------- | ---------------------------------------------------------------- |
@@ -26,6 +27,8 @@ imported; their values are fixed in `src/shared.ts`.
 | `LIST_LIMIT_MAX`               | `1000`                    | Ceiling of `list`'s `limit`                                      |
 | `PRUNE_BATCH`                  | `256`                     | Rows deleted per `prune` call and per cron batch                 |
 | `DEFAULT_REVOKED_RETENTION_MS` | `86_400_000` (24 hours)   | Age (from `createdAt`) after which the cron deletes revoked rows |
+| `MAX_HASH_LENGTH`              | `128` (SHA-512 hex)       | Longest `tokenHash` that `mint` accepts (shortest is 64)         |
+| `MAX_REF_LENGTH`               | `256` UTF-16 code units   | Longest `scope` and `resourceRef` that `mint` accepts            |
 
 ## Client
 
@@ -97,6 +100,14 @@ the raw secret and cannot be recovered later.
 - A NaN or infinite `ttlMs` falls back to `defaultTtlMs`; a NaN or infinite
   `defaultTtlMs` falls back to 60 000 ms. Every token gets a finite
   `expiresAt`.
+- `scope` and `resourceRef` must be non-empty and at most `MAX_REF_LENGTH`
+  (256) UTF-16 code units, i.e. JavaScript `string.length` (an emoji outside
+  the Basic Multilingual Plane counts as 2); otherwise `INVALID_SCOPE` or
+  `INVALID_RESOURCE_REF`. The component checks a `tokenHash` is 64 to
+  `MAX_HASH_LENGTH` (128) lowercase hex characters (`INVALID_TOKEN_HASH`).
+  Only `mint` checks lengths: rows stored by an older version with a longer
+  `scope` or `resourceRef` still validate, list, revoke and prune, and no
+  function rewrites those values.
 
 Errors: `INVALID_TOKEN_BYTES` (thrown by the client before any call),
 `INVALID_SCOPE`, `INVALID_RESOURCE_REF`, `INVALID_TTL`, `INVALID_TOKEN_HASH`,
@@ -339,11 +350,11 @@ Messages never include the token or hash. Causes and fixes are in the README's
 
 | Code                   | Thrown by                      | Message                                                                     |
 | ---------------------- | ------------------------------ | --------------------------------------------------------------------------- |
-| `INVALID_SCOPE`        | `mint`                         | `scope must be a non-empty string.`                                         |
-| `INVALID_RESOURCE_REF` | `mint`                         | `resourceRef must be omitted or a non-empty string.`                        |
+| `INVALID_SCOPE`        | `mint`                         | `scope must be a non-empty string of at most 256 UTF-16 code units.`        |
+| `INVALID_RESOURCE_REF` | `mint`                         | `resourceRef must be omitted or a non-empty string of at most 256 UTF-16 code units.` |
 | `INVALID_TTL`          | `mint`                         | `maxTtlMs must be a number greater than 0.`                                 |
 | `INVALID_TOKEN_BYTES`  | `mint` (client, before a call) | `tokenBytes must be an integer >= 1.`                                       |
-| `INVALID_TOKEN_HASH`   | component `mint`               | `tokenHash must be a lowercase hex digest of at least 64 characters (SHA-256 minimum). …` |
+| `INVALID_TOKEN_HASH`   | component `mint`               | `tokenHash must be a lowercase hex digest of 64 to 128 characters (SHA-256 or SHA-512). …` |
 | `DUPLICATE_TOKEN_HASH` | component `mint`               | `A token with this hash already exists.`                                    |
 | `INVALID_LIMIT`        | `list`                         | `limit must be a non-negative integer.`                                     |
 | `INVALID_BEFORE`       | `prune`                        | `before must be a number.`                                                  |

@@ -241,11 +241,11 @@ it in the host with `error instanceof ConvexError` and read `error.data.code`.
 
 | Code                   | Thrown by                  | Cause                                                                                   | Fix                                                                                    |
 | ---------------------- | -------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `INVALID_SCOPE`        | `mint`                     | `scope` (or the client's `defaultScope`) is `""`                                        | Pass a non-empty scope, or omit it to use `defaultScope` (default `"global"`)          |
-| `INVALID_RESOURCE_REF` | `mint`                     | `resourceRef` is `""`                                                                   | Pass a non-empty `resourceRef`, or omit it                                             |
+| `INVALID_SCOPE`        | `mint`                     | `scope` (or the client's `defaultScope`) is `""` or longer than 256 UTF-16 code units   | Pass a non-empty scope of at most 256 units, or omit it to use `defaultScope`          |
+| `INVALID_RESOURCE_REF` | `mint`                     | `resourceRef` is `""` or longer than 256 UTF-16 code units                              | Pass a non-empty `resourceRef` of at most 256 units (hash longer ids), or omit it      |
 | `INVALID_TTL`          | `mint`                     | The client's `maxTtlMs` is NaN, zero or negative                                        | Set `maxTtlMs` to a number greater than 0, or omit it (default 30 days)                |
 | `INVALID_TOKEN_BYTES`  | `mint` (client, no call)   | The client's `tokenBytes` is not an integer of at least 1                               | Set `tokenBytes` to a positive integer, or omit it (default 24)                        |
-| `INVALID_TOKEN_HASH`   | component `mint`           | A direct caller sent a `tokenHash` that is not lowercase hex of at least 64 characters  | Mint through `Tokens.mint`, which generates and hashes the token                       |
+| `INVALID_TOKEN_HASH`   | component `mint`           | A direct caller sent a `tokenHash` that is not lowercase hex of 64 to 128 characters    | Mint through `Tokens.mint`, which generates and hashes the token                       |
 | `DUPLICATE_TOKEN_HASH` | component `mint`           | A direct caller reused a hash, or a small `tokenBytes` made two random tokens collide   | Mint through `Tokens.mint` and keep `tokenBytes` at 24 or more                         |
 | `INVALID_LIMIT`        | `list`                     | `limit` is negative or not an integer (NaN, `Infinity`, `1.5`)                          | Pass an integer from 0; values above 1000 are clamped to 1000                          |
 | `INVALID_BEFORE`       | `prune`                    | `before` is NaN                                                                         | Pass a timestamp in milliseconds, or omit it to use `Date.now()`                       |
@@ -257,8 +257,18 @@ expired token gives `{ valid: false }`, `false` or `null`.
 
 ## Limits and gotchas
 
-The constants named below (`MIN_TTL_MS`, `LIST_LIMIT_MAX`, `PRUNE_BATCH`) are
-not exported from any entry point; their values are given here.
+The constants named below (`MIN_TTL_MS`, `LIST_LIMIT_MAX`, `PRUNE_BATCH`,
+`MAX_HASH_LENGTH`, `MAX_REF_LENGTH`) are not exported from any entry point;
+their values are given here.
+
+- Length caps on `mint`: `scope` and `resourceRef` may be at most
+  `MAX_REF_LENGTH` (256) UTF-16 code units, i.e. JavaScript `string.length`,
+  so an emoji outside the Basic Multilingual Plane counts as 2. Longer values
+  throw `INVALID_SCOPE` or `INVALID_RESOURCE_REF`; hash a long resource id
+  before using it as `resourceRef`. A component-level `tokenHash` must be 64 to
+  `MAX_HASH_LENGTH` (128) lowercase hex characters (`INVALID_TOKEN_HASH`).
+  Only new mints are capped: rows stored by an older version with longer
+  values stay readable, listable, revocable and prunable.
 
 - TTL: `ttlMs` defaults to `defaultTtlMs` (24 hours) and is clamped server-side
   into `[MIN_TTL_MS, maxTtlMs]`. `MIN_TTL_MS` is 60 000 ms; `maxTtlMs` defaults

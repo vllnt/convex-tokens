@@ -19,6 +19,10 @@ only (never the hash), default 100 rows; integer limits above 1000 are clamped
 to 1000, and non-integers (including `Infinity`), NaN and negatives throw
 `INVALID_LIMIT`. `prune` deletes up to 256 expired tokens per call, and a daily
 cron deletes expired tokens and revoked tokens created more than 24 hours ago.
+`mint` caps `scope` and `resourceRef` at 256 UTF-16 code units (JavaScript
+string length; `INVALID_SCOPE`, `INVALID_RESOURCE_REF`) and a component-level
+`tokenHash` at 64 to 128 lowercase hex characters (`INVALID_TOKEN_HASH`); rows
+stored earlier with longer values stay readable and revocable.
 Invalid input throws `ConvexError` with `data.code` `INVALID_SCOPE`,
 `INVALID_RESOURCE_REF`, `INVALID_TTL`, `INVALID_TOKEN_BYTES`,
 `INVALID_TOKEN_HASH`, `DUPLICATE_TOKEN_HASH`, `INVALID_LIMIT` or
