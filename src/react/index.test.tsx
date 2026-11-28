@@ -1,15 +1,18 @@
-// @vitest-environment jsdom
+// @vitest-environment node
 
 /**
  * Tests for the optional `./react` front-tooling layer.
  *
- * Runs under jsdom (per-file pragma above; the global vitest env is
+ * Runs under Node (per-file pragma above; the global vitest env is
  * edge-runtime). `convex/react` is mocked so `useTokens` is exercised in
  * isolation — we assert it is a thin pass-through to `useQuery` and that its
  * returned METADATA carries no secret/hash field (the no-leak contract).
+ * The hook renders once inside a real React component through
+ * `react-dom/server`, so no DOM is needed.
  */
 
-import { renderHook } from "@testing-library/react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import type { FunctionReference } from "convex/server";
 import { useQuery } from "convex/react";
@@ -28,6 +31,17 @@ type ListRef = FunctionReference<
 >;
 
 const listRef = "tokens.list" as unknown as ListRef;
+
+/** Renders `hook` once in a component and returns what it returned. */
+function renderHook<T>(hook: () => T): { result: { current: T | undefined } } {
+  const result: { current: T | undefined } = { current: undefined };
+  function Probe(): null {
+    result.current = hook();
+    return null;
+  }
+  renderToStaticMarkup(createElement(Probe));
+  return { result };
+}
 
 function makeMetadata(): TokenMetadata {
   return {
