@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components } from "./_generated/api";
 import schema from "./schema";
 import { register } from "../../src/test";
+import { Tokens } from "../../src/client";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -494,5 +495,28 @@ describe("tokens — behavior the README documents", () => {
     expect(await t.query(api.example.validate, { token })).toEqual({
       valid: false,
     });
+  });
+});
+
+describe("tokens — client mint length caps", () => {
+  test("a Tokens client with a 257-character defaultScope throws INVALID_SCOPE", async () => {
+    const t = setup();
+    const data = await t.run(async (ctx) => {
+      const client = new Tokens(components.tokens, {
+        defaultScope: "s".repeat(257),
+      });
+      try {
+        await client.mint(ctx);
+        return null;
+      } catch (error) {
+        return error instanceof ConvexError ? (error.data as unknown) : null;
+      }
+    });
+    expect(data).toMatchObject({ code: "INVALID_SCOPE" });
+    const atLimit = new Tokens(components.tokens, {
+      defaultScope: "s".repeat(256),
+    });
+    const { id } = await t.run(async (ctx) => await atLimit.mint(ctx));
+    expect(id).toBeTruthy();
   });
 });

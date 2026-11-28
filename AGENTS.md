@@ -67,12 +67,17 @@ The component never sees the raw token, never authenticates, and never reads hos
   the caller-supplied `ttlMs` (clamped into `[MIN_TTL_MS, maxTtlMs]`). `validate` also reads
   `Date.now()` internally. There is no client-supplied timestamp — expiry cannot be forged or
   extended by a client.
-- **Server-side hash guard.** `mint` rejects any `tokenHash` shorter than 64 characters or
-  containing non-lowercase-hex characters with `ConvexError({ code: "INVALID_TOKEN_HASH" })`. This
-  hardens the component trust boundary against a misconfigured or adversarial direct caller.
-- **Input validation.** `mint` rejects empty `scope`/`resourceRef`, `maxTtlMs` not > 0 (NaN would
-  mint a never-expiring token) and duplicate hashes; `list` rejects bad `limit`; `prune` rejects NaN
-  `before`; `generateToken` rejects `bytes` < 1. Error codes are tabled in `docs/API.md`.
+- **Server-side hash guard.** `mint` rejects any `tokenHash` shorter than 64 or longer than 128
+  characters, or containing non-lowercase-hex characters, with
+  `ConvexError({ code: "INVALID_TOKEN_HASH" })`. This hardens the component trust boundary against
+  a misconfigured or adversarial direct caller.
+- **Input validation.** `mint` rejects empty `scope`/`resourceRef`, a `scope` or `resourceRef`
+  over 256 UTF-16 code units (`MAX_REF_LENGTH`, JS `string.length`; `INVALID_SCOPE` /
+  `INVALID_RESOURCE_REF`), a `tokenHash` over 128 (`MAX_HASH_LENGTH`; `INVALID_TOKEN_HASH`),
+  `maxTtlMs` not > 0 (NaN would mint a never-expiring token) and duplicate hashes; `list` rejects
+  bad `limit`; `prune` rejects NaN `before`; `generateToken` rejects `bytes` < 1. Only `mint` checks
+  lengths, so rows stored earlier with longer values stay readable. Error codes are tabled in
+  `docs/API.md`.
 - **`revoke` is a transition contract, not idempotent success.** Returns `true` only if this call
   moved the token from active → revoked; returns `false` if already revoked, wrong scope, or
   unknown. Callers distinguish "successfully revoked now" from "was already revoked".

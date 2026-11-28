@@ -22,6 +22,17 @@ const MIN_HASH_LENGTH = 64;
 /** Pattern that a plausible hex digest must satisfy (lowercase hex only). */
 const HASH_PATTERN = /^[0-9a-f]+$/;
 
+/** Maximum `tokenHash` length: a SHA-512 hex digest is exactly 128 characters. */
+const MAX_HASH_LENGTH = 128;
+
+/**
+ * Maximum `scope` and `resourceRef` length on `mint`, counted in UTF-16 code
+ * units (JavaScript `string.length`), so an emoji outside the BMP counts as 2.
+ * Bounds the stored row and the `by_scope_resource` index key. Rows stored by
+ * an older version with longer values stay readable; only new mints are capped.
+ */
+const MAX_REF_LENGTH = 256;
+
 /**
  * Mint a token. The component computes `expiresAt` itself from a requested
  * `ttlMs` — it never trusts a client-supplied timestamp. `ttlMs` is clamped into
@@ -41,16 +52,19 @@ export const mint = mutation({
   },
   returns: v.id("tokens"),
   handler: async (ctx, args) => {
-    if (args.scope === "") {
+    if (args.scope === "" || args.scope.length > MAX_REF_LENGTH) {
       throw new ConvexError({
         code: "INVALID_SCOPE",
-        message: "scope must be a non-empty string.",
+        message: `scope must be a non-empty string of at most ${String(MAX_REF_LENGTH)} UTF-16 code units.`,
       });
     }
-    if (args.resourceRef === "") {
+    if (
+      args.resourceRef !== undefined &&
+      (args.resourceRef === "" || args.resourceRef.length > MAX_REF_LENGTH)
+    ) {
       throw new ConvexError({
         code: "INVALID_RESOURCE_REF",
-        message: "resourceRef must be omitted or a non-empty string.",
+        message: `resourceRef must be omitted or a non-empty string of at most ${String(MAX_REF_LENGTH)} UTF-16 code units.`,
       });
     }
     // `!(x > 0)` also rejects NaN, which would otherwise yield a NaN `expiresAt`
@@ -63,12 +77,13 @@ export const mint = mutation({
     }
     const isPlausibleHash =
       args.tokenHash.length >= MIN_HASH_LENGTH &&
+      args.tokenHash.length <= MAX_HASH_LENGTH &&
       HASH_PATTERN.test(args.tokenHash);
     if (!isPlausibleHash) {
       throw new ConvexError({
         code: "INVALID_TOKEN_HASH",
         message:
-          "tokenHash must be a lowercase hex digest of at least 64 characters (SHA-256 minimum). " +
+          "tokenHash must be a lowercase hex digest of 64 to 128 characters (SHA-256 or SHA-512). " +
           "Mint through the Tokens client, which generates and hashes the token.",
       });
     }
