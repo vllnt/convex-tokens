@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { LIST_LIMIT_MAX } from "../shared.js";
 import { api, internal } from "./_generated/api.js";
 import schema from "./schema.js";
 
@@ -175,6 +176,26 @@ describe("tokens component — input validation", () => {
     expect(await t.query(api.queries.list, { scope: "global", limit: 0 })).toEqual(
       [],
     );
+  });
+
+  test("list clamps a limit above the ceiling to LIST_LIMIT_MAX rows", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i <= LIST_LIMIT_MAX; i++) {
+        await ctx.db.insert("tokens", {
+          tokenHash: i.toString(16).padStart(64, "0"),
+          scope: "global",
+          revoked: false,
+          expiresAt: Date.now() + LONG_TTL,
+          createdAt: Date.now(),
+        });
+      }
+    });
+    const rows = await t.query(api.queries.list, {
+      scope: "global",
+      limit: LIST_LIMIT_MAX * 5,
+    });
+    expect(rows).toHaveLength(LIST_LIMIT_MAX);
   });
 
   test("prune rejects a NaN `before`", async () => {
