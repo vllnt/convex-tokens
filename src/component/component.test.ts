@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { LIST_LIMIT_MAX } from "../shared.js";
 import { api, internal } from "./_generated/api.js";
 import schema from "./schema.js";
 
@@ -157,6 +158,29 @@ describe("tokens component — input validation", () => {
     expect(String(error)).not.toContain(secret);
   });
 
+  test("INVALID_TOKEN_HASH message points at the Tokens client, not an unexported helper", async () => {
+    const t = setup();
+    const error = await t
+      .mutation(api.mutations.mint, { ...base, tokenHash: "tooshort" })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ data: { code: "INVALID_TOKEN_HASH" } });
+    const message = (error as { data: { message: string } }).data.message;
+    expect(message).toContain("Tokens client");
+    expect(message).not.toContain("hashToken");
+  });
+
+  test("a maxTtlMs below MIN_TTL_MS caps the lifetime (the ceiling wins, as documented)", async () => {
+    const t = setup();
+    const id = await t.mutation(api.mutations.mint, {
+      ...base,
+      ttlMs: 10,
+      maxTtlMs: 30_000,
+    });
+    const meta = await t.query(api.queries.getMetadata, { id });
+    expect(meta).not.toBeNull();
+    expect(meta!.expiresAt - meta!.createdAt).toBe(30_000);
+  });
+
   test("list rejects a NaN, negative or fractional limit; 0 is allowed", async () => {
     const t = setup();
     for (const limit of [Number.NaN, -1, 1.5]) {
@@ -168,6 +192,26 @@ describe("tokens component — input validation", () => {
     expect(await t.query(api.queries.list, { scope: "global", limit: 0 })).toEqual(
       [],
     );
+  });
+
+  test("list clamps a limit above the ceiling to LIST_LIMIT_MAX rows", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i <= LIST_LIMIT_MAX; i++) {
+        await ctx.db.insert("tokens", {
+          tokenHash: i.toString(16).padStart(64, "0"),
+          scope: "global",
+          revoked: false,
+          expiresAt: Date.now() + LONG_TTL,
+          createdAt: Date.now(),
+        });
+      }
+    });
+    const rows = await t.query(api.queries.list, {
+      scope: "global",
+      limit: LIST_LIMIT_MAX * 5,
+    });
+    expect(rows).toHaveLength(LIST_LIMIT_MAX);
   });
 
   test("prune rejects a NaN `before`", async () => {

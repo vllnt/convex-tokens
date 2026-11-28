@@ -8,9 +8,17 @@ override what you may have learned about Convex from training data.
 Convex agent skills for common tasks can be installed by running `npx convex ai-files install`.
 <!-- convex-ai-end -->
 
+`example/convex/_generated/ai/` is gitignored, so a fresh clone has no `guidelines.md`. Convex
+CLI `npx convex ai-files install` downloads it (no login or deployment needed), but it also writes
+`CLAUDE.md`, `.claude/`, `.agents/` and `skills-lock.json` (the last three are gitignored, so
+`git status` does not show them) and refreshes the Convex block in this file. `pnpm check:agents`
+rejects `CLAUDE.md` and `.claude/`. Afterwards delete those four by name and discard the change to
+this file, or skip the command and follow the Convex docs at https://docs.convex.dev instead.
+
 # @vllnt/convex-tokens
 
-Hashed-secret token primitive with mint-once, TTL, revoke and scope, as a Convex component. Follows
+TypeScript Convex component for expiring, revocable secret tokens stored only as SHA-256 or SHA-512
+hashes: mint once, validate, revoke, scope, prune. Follows
 the vllnt Component Standard (see the `oss-packages` hub `AGENTS.md`).
 
 ## Agent instructions
@@ -34,6 +42,7 @@ src/
     ├── queries.ts          # all queries (validate, list, getMetadata)
     ├── validators.ts       # shared validators
     ├── schema.ts           # sandboxed tokens table
+    ├── crons.ts            # daily pruneExpired sweep
     └── convex.config.ts    # defineComponent("tokens")
 ```
 
@@ -70,8 +79,9 @@ The component never sees the raw token, never authenticates, and never reads hos
 - **`validate` returns a discriminated union.** `{ valid: true, resourceRef? }` or
   `{ valid: false }`. The failed branch structurally cannot carry `resourceRef` — narrowing on
   `result.valid` is the only safe access pattern.
-- **`list` hard-caps at 1000 rows** (`LIST_LIMIT_MAX`). Values above the ceiling are silently
-  clamped. Management surface never returns `tokenHash`.
+- **`list` hard-caps at 1000 rows** (`LIST_LIMIT_MAX`). Integers above the ceiling are silently
+  clamped; NaN, `Infinity`, fractions and negatives throw `INVALID_LIMIT`. Management surface
+  never returns `tokenHash`.
 - **No-leak React surface.** The `./react` entry exposes only token metadata (id, scope,
   resourceRef, revoked, expiresAt, createdAt). No hook returns a raw token or hash. Minting is
   always a host-wrapped mutation — the raw value is returned exactly once server-side and is
@@ -84,19 +94,24 @@ The component never sees the raw token, never authenticates, and never reads hos
 - Host data via typed generics / host-supplied validator keyed by an opaque ref — never `v.any()` dumps.
 - 100% test coverage is BLOCKING (`vitest.config.mts` thresholds).
 - Runtime deps: only official `@convex-dev/*` + `@vllnt/*`.
+- README, `llms.txt` and `docs/` follow the shared docs contract in
+  `scripts/check-documentation.mjs`, run by `pnpm test:package` on the installed tarball. Every
+  README `ts`/`tsx` example type-checks against the packed package; the Testing example also runs
+  under Vitest.
 
 ## Docs sync
 
 | Changed | Update in same commit |
 |---------|----------------------|
-| Public API (client methods, args, returns, error codes) | README API table, `docs/API.md`, `llms.txt` (curated, edit by hand) |
-| Config options / defaults | README config section, `docs/API.md` |
-| Schema / tables / indexes | README Architecture, `docs/API.md` |
-| `convex@` peer dep version | `llms.txt` context line, README Installation peer dep note |
-| New capability / `./react` hook | README React section, `llms.txt` |
+| Public API (client methods, args, returns, error codes) | README API and Errors and fixes tables, `docs/API.md`, `llms.txt` (curated, edit by hand) |
+| Config options / defaults | README Limits and gotchas, `docs/API.md` |
+| Schema / tables / indexes | `docs/API.md` Schema |
+| `convex@` peer dep version | `llms.txt` context line, README Compatibility |
+| New capability / `./react` hook | README API table and Common tasks, `llms.txt` |
 | Version bump | `CHANGELOG.md`, version badges |
 
-Run `pnpm generate:llms` (it validates the `llms.txt` links) after any change above. Grep the old value before committing to confirm
+Run `pnpm generate:llms` (it validates the `llms.txt` links) after any change above. `pnpm lint`
+also runs `pnpm check:package` (shipped docs and their links in the tarball). Grep the old value before committing to confirm
 zero stale references.
 
 ## Generated code
