@@ -26,7 +26,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`INVALID_TOKEN_HASH`; a SHA-512 hex digest is exactly 128) and a `scope` or
   `resourceRef` longer than 256 UTF-16 code units, i.e. JavaScript string
   length (`INVALID_SCOPE` / `INVALID_RESOURCE_REF`); 0.1.0 accepted them. The
-  error codes are unchanged, and `Tokens.mint` always sends a valid hash. A
+  caps add no error code: `INVALID_TOKEN_HASH` existed in 0.1.0, and the
+  `scope` and `resourceRef` caps reuse the codes of the empty-value checks
+  above. The `INVALID_TOKEN_HASH` message now says "64 to 128 characters
+  (SHA-256 or SHA-512)". `Tokens.mint` always sends a valid hash. A
   client whose `defaultScope` is longer than 256 units throws `INVALID_SCOPE`
   on every mint that omits `scope`, while `validate`, `revoke` and `list` with
   that scope still find its old rows. Migration: keep scopes and `defaultScope`
@@ -48,7 +51,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   NaN `prune` `before` (`INVALID_BEFORE`) and a `tokenBytes` of `0`, NaN or a
   fraction (`INVALID_TOKEN_BYTES`). Migration: pass a `maxTtlMs` above 0, an
   integer `tokenBytes` of at least 1 and a numeric `before`, and mint through
-  `Tokens.mint`.
+  `Tokens.mint` with `tokenBytes` at 24 (the default) or more, so random tokens
+  do not collide.
 - Inputs that 0.1.0 already rejected with an uncoded `TypeError` or `RangeError`
   now throw a coded `ConvexError`: a NaN, negative or fractional `list` `limit`
   (`INVALID_LIMIT`) and a negative or infinite `tokenBytes`
@@ -64,7 +68,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   concurrent caller), `/test` usage in the consuming app, and the `list` order
   (tokens without a `resourceRef` first, then by `resourceRef`, each group
   oldest first). `llms.txt`, the TSDoc and the `package.json` description and
-  keywords match.
+  keywords match, and the `package.json` `homepage` points to the package's
+  documentation page instead of the GitHub README.
 - Internal: CI and publishing set up pnpm through Corepack, publish a canary on
   every push to `main` and test the packed package; there is no update bot.
 
