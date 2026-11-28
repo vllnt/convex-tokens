@@ -69,6 +69,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   packed tarball. `docs/API.md` no longer says every `list` limit above 1000 is
   clamped: `Infinity` and fractions throw `INVALID_LIMIT`.
 
+### Internal
+
+- CI and publish set up pnpm through Corepack instead of a third-party pnpm
+  action, a canary publishes on every push to `main`, and there is no update bot.
+
 ## [0.1.0] - 2026-09-01
 
 ### Added

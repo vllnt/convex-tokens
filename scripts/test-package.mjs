@@ -23,8 +23,14 @@ import {
 } from "./check-documentation.mjs";
 
 const root = process.cwd();
-const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
-if (typeof name !== "string" || typeof version !== "string")
+const { name, packageManager, version } = JSON.parse(
+  readFileSync("package.json", "utf8"),
+);
+if (
+  typeof name !== "string" ||
+  typeof version !== "string" ||
+  typeof packageManager !== "string"
+)
   throw new Error("invalid package metadata");
 const tarball = `${name.replace("@", "").replace("/", "-")}-${version}.tgz`;
 const releaseAge = readFileSync("pnpm-workspace.yaml", "utf8");
@@ -66,7 +72,10 @@ const typecheck = (module, files, extra = []) =>
 try {
   run("pnpm", ["pack", "--pack-destination", temporary], root);
   write({
+    // Corepack would otherwise fetch the newest pnpm, which can be younger than
+    // the 7-day release age; pin the consumer to the repo's own pnpm.
     "package.json": JSON.stringify({
+      packageManager,
       pnpm: { ignoredBuiltDependencies: ["esbuild"] },
       private: true,
       type: "module",
