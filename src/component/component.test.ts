@@ -1,7 +1,9 @@
+import { getFunctionName } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { LIST_LIMIT_MAX } from "../shared.js";
+import { LIST_LIMIT_MAX, MIN_TTL_MS, PRUNE_BATCH } from "../shared.js";
 import { api, internal } from "./_generated/api.js";
+import crons from "./crons.js";
 import schema from "./schema.js";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -403,5 +405,95 @@ describe("tokens component — rows stored before the length caps", () => {
     await t.mutation(internal.mutations.pruneExpired, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await t.query(api.queries.getMetadata, { id: swept })).toBeNull();
+  });
+});
+
+describe("tokens component — documented limits and ordering", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function insertMany(
+    t: ReturnType<typeof setup>,
+    count: number,
+    expiresAt: number,
+  ) {
+    await t.run(async (ctx) => {
+      for (let i = 0; i < count; i++) {
+        await ctx.db.insert("tokens", {
+          tokenHash: i.toString(16).padStart(64, "0"),
+          scope: "global",
+          revoked: false,
+          expiresAt,
+          createdAt: Date.now(),
+        });
+      }
+    });
+  }
+
+  test("the daily cron runs pruneExpired every 24 hours", () => {
+    expect(Object.values(crons.crons)).toEqual([
+      {
+        name: getFunctionName(internal.mutations.pruneExpired),
+        args: [{}],
+        schedule: { type: "interval", hours: 24 },
+      },
+    ]);
+    expect(Object.keys(crons.crons)).toEqual([
+      "tokens: prune expired and stale-revoked",
+    ]);
+  });
+
+  test("list returns 100 rows by default when more exist", async () => {
+    const t = setup();
+    await insertMany(t, 101, Date.now() + LONG_TTL);
+    expect(await t.query(api.queries.list, { scope: "global" })).toHaveLength(100);
+    expect(
+      await t.query(api.queries.list, { scope: "global", limit: 101 }),
+    ).toHaveLength(101);
+  });
+
+  test("list orders rows without a resourceRef first, then by resourceRef, oldest first", async () => {
+    const t = setup();
+    const ids: Record<string, string> = {};
+    const refs = ["b1", "a1", "none", "a2", "b2"];
+    for (const [i, key] of refs.entries()) {
+      vi.setSystemTime(Date.now() + 1_000);
+      ids[key] = await t.mutation(api.mutations.mint, {
+        tokenHash: i.toString(16).padStart(64, "0"),
+        scope: "global",
+        ...(key === "none" ? {} : { resourceRef: key.slice(0, 1) }),
+        ttlMs: 86_400_000,
+        defaultTtlMs: 86_400_000,
+        maxTtlMs: LONG_TTL,
+      });
+    }
+    const rows = await t.query(api.queries.list, { scope: "global" });
+    expect(rows.map((row) => row.id)).toEqual(
+      ["none", "a1", "a2", "b1", "b2"].map((key) => ids[key]),
+    );
+  });
+
+  test("prune deletes at most PRUNE_BATCH rows per call", async () => {
+    const t = setup();
+    await insertMany(t, PRUNE_BATCH + 44, Date.now() - 1);
+    const before = Date.now();
+    expect(await t.mutation(api.mutations.prune, { before })).toBe(PRUNE_BATCH);
+    expect(await t.mutation(api.mutations.prune, { before })).toBe(44);
+    expect(await t.mutation(api.mutations.prune, { before })).toBe(0);
+  });
+
+  test("a ttlMs of 0 or below is raised to the 60 000 ms floor without an error", async () => {
+    const t = setup();
+    for (const [i, ttlMs] of [0, -5].entries()) {
+      const id = await mint(t, i.toString(16).padStart(64, "0"), ttlMs);
+      const meta = await t.query(api.queries.getMetadata, { id });
+      expect(meta!.expiresAt - meta!.createdAt).toBe(MIN_TTL_MS);
+    }
   });
 });

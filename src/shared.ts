@@ -64,6 +64,9 @@ export async function hashToken(
     .join("");
 }
 
+/** Most bytes one `crypto.getRandomValues` call may fill (Web Crypto limit). */
+const MAX_RANDOM_BYTES_PER_CALL = 65_536;
+
 /**
  * Generate a cryptographically random raw token as a hex string of `bytes`
  * bytes (`2 * bytes` hex chars). Uses `crypto.getRandomValues` (a global).
@@ -81,7 +84,12 @@ export function generateToken(bytes = DEFAULT_TOKEN_BYTES): string {
     });
   }
   const buf = new Uint8Array(bytes);
-  crypto.getRandomValues(buf);
+  // Web Crypto fills at most 65 536 bytes per call (QuotaExceededError above).
+  for (let offset = 0; offset < bytes; offset += MAX_RANDOM_BYTES_PER_CALL) {
+    crypto.getRandomValues(
+      buf.subarray(offset, offset + MAX_RANDOM_BYTES_PER_CALL),
+    );
+  }
   return Array.from(buf)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");

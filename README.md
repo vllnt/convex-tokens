@@ -312,8 +312,8 @@ their values are given here.
   version (1.51.0). It installs the packed package with convex 1.45.0 and React
   18.3.1, imports every entry point, type-checks every README example and runs
   the Testing example.
-- ES modules only. `package.json` declares Node.js `>=18`, but convex 1.45 to
-  1.48 require Node.js 20 and convex 1.49 or later require Node.js 22.
+- ES modules only. Node.js 20 or later (`engines.node` is `>=20`): convex 1.45
+  to 1.48 require Node.js 20, and convex 1.49 or later require Node.js 22.
 - `validate`, `list` and `getMetadata` run in Convex queries, mutations and
   actions. `mint`, `revoke` and `prune` call `runMutation`, so they need a
   mutation or an action. The client uses the Web Crypto globals `crypto.subtle`

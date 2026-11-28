@@ -167,8 +167,8 @@ Revoked tokens and expired tokens not yet pruned are included.
 `limit` defaults to 100. It must be a non-negative integer: an integer above
 `LIST_LIMIT_MAX` (1000) is clamped to 1000, `limit: 0` returns `[]`, and NaN,
 `Infinity`, fractions and negative values throw `INVALID_LIMIT`. There is no
-cursor and no sign that more rows exist. Rows come in index order:
-`resourceRef`, then oldest first.
+cursor and no sign that more rows exist. Rows come in index order: tokens
+without a `resourceRef` first, then by `resourceRef`, each group oldest first.
 
 ### `getMetadata`
 
