@@ -520,3 +520,26 @@ describe("tokens — client mint length caps", () => {
     expect(id).toBeTruthy();
   });
 });
+
+describe("tokens — client mint failure codes", () => {
+  test("bad client options throw their code and store nothing", async () => {
+    const t = setup();
+    const cases: [ConstructorParameters<typeof Tokens>[1], string][] = [
+      [{ tokenBytes: 0 }, "INVALID_TOKEN_BYTES"],
+      [{ maxTtlMs: 0 }, "INVALID_TTL"],
+      [{ defaultScope: "" }, "INVALID_SCOPE"],
+    ];
+    for (const [options, code] of cases) {
+      const data = await t.run(async (ctx) => {
+        try {
+          await new Tokens(components.tokens, options).mint(ctx);
+          return null;
+        } catch (error) {
+          return error instanceof ConvexError ? (error.data as unknown) : null;
+        }
+      });
+      expect(data).toMatchObject({ code });
+    }
+    expect(await t.query(api.example.list, { limit: 1000 })).toEqual([]);
+  });
+});
