@@ -1,5 +1,7 @@
 # @vllnt/convex-tokens
 
+![Secret Tokens — @vllnt/convex-tokens](https://raw.githubusercontent.com/vllnt/convex-tokens/main/.github/assets/thumbnail.png)
+
 TypeScript Convex component for expiring, revocable secret tokens stored only as
 SHA-256 or SHA-512 hashes: mint once, validate, revoke, scope, prune.
 
