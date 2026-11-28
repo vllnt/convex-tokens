@@ -27,6 +27,26 @@ describe("generateToken — property tests", () => {
   }
 });
 
+describe("generateToken — more bytes than one getRandomValues call allows", () => {
+  // Web Crypto's getRandomValues throws for more than 65 536 bytes per call;
+  // the docs accept any integer >= 1, so the token is filled in chunks.
+  for (const bytes of [65_536, 65_537]) {
+    test(`generateToken(${bytes}) yields ${2 * bytes} lowercase hex chars`, () => {
+      const token = generateToken(bytes);
+      expect(token).toHaveLength(2 * bytes);
+      expect(token).toMatch(/^[0-9a-f]+$/);
+    });
+  }
+
+  test("every chunk of a 200 000-byte token is random, not left zeroed", () => {
+    const token = generateToken(200_000);
+    expect(token).toHaveLength(400_000);
+    expect(token).toMatch(/^[0-9a-f]+$/);
+    // Bytes past the first 65 536 come from later getRandomValues calls.
+    expect(token.slice(2 * 65_536)).not.toMatch(/^0*$/);
+  });
+});
+
 describe("generateToken — invalid byte counts", () => {
   for (const bytes of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
     test(`generateToken(${bytes}) throws instead of returning a weak token`, () => {
