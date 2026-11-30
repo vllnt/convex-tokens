@@ -132,12 +132,13 @@ the token exists in `scope`, is not revoked and `expiresAt > now`. Returns
 one. It never throws a coded error and changes nothing: it is a query and
 cannot redeem a token.
 
-The result is fresh only for the call that made it. Convex re-runs a
-subscribed query when the rows it read change, not when time passes, so a host
-query that wraps `validate` and is used with `useQuery` can keep returning
-`{ valid: true }` after `expiresAt`. Call it right before you act on the result
-(in a mutation, or a one-shot query), or compare `expiresAt` from
-`getMetadata` or `useTokens` with the client clock.
+The result can go stale. Convex re-runs a subscribed query when the rows it
+read change, not when time passes, so a host query that wraps `validate` and is
+used with `useQuery` can keep returning `{ valid: true }` after `expiresAt`.
+Only a call from a mutation is always fresh; Convex can serve a query that
+reads `Date.now()` from its cache for a short time, so even a one-shot query
+can be slightly stale. Call it from the mutation that acts on the result, or
+compare `expiresAt` from `getMetadata` or `useTokens` with the client clock.
 
 ### `revoke`
 
