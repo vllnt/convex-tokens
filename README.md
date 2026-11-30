@@ -299,6 +299,14 @@ their values are given here.
   `getMetadata` results cannot be used to revoke.
 - `validate` is a query, so it cannot redeem a token. Use `revoke` in a
   mutation for single use.
+- `validate` checks expiry against the time the query ran. Convex re-runs a
+  subscribed query when the rows it read change, not when time passes, so a
+  host query that wraps `validate` and is used with `useQuery` can keep
+  returning `{ valid: true }` after the token expires. Only a call from a
+  mutation is always fresh; Convex can serve a query that reads `Date.now()`
+  from its cache for a short time, so even a one-shot query can be slightly
+  stale. Call `validate` from the mutation that acts on the token, or compare
+  `expiresAt` from `getMetadata` or `useTokens` with the client clock.
 - A wrong scope raises no error: `validate` returns `{ valid: false }`, `revoke`
   returns `false` and `list` returns no rows.
 - `getMetadata` takes an id validated as `v.id("tokens")`; pass an id from
@@ -380,7 +388,8 @@ it and runs the Testing example.
   hashes it before calling the component; `mint` returns the raw token once.
   Never store or log it.
 - Expiry uses the component's clock. The client sends a requested `ttlMs`,
-  never a timestamp, and `validate` reads `Date.now()` inside the query.
+  never a timestamp, and `validate` reads `Date.now()` inside the query, per
+  call; see [Limits and gotchas](#limits-and-gotchas).
 - `list`, `getMetadata` and `useTokens` never return the hash or the raw token.
 - Do not expose a public `validate` for tokens that belong to other users.
 
