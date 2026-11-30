@@ -171,7 +171,8 @@ export class Tokens {
   /**
    * Validate `rawToken`. Hashes the secret and checks scope, revocation, and
    * expiry. Expiry is evaluated against the component's server clock — there is
-   * no client-supplied time to override it.
+   * no client-supplied time to override it. The result is fresh only for this
+   * call: a subscribed query that wraps it is not re-run when the token expires.
    */
   async validate(
     ctx: RunQueryCtx,
