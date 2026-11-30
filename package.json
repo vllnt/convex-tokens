@@ -1,6 +1,6 @@
 {
   "name": "@vllnt/convex-tokens",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "TypeScript Convex component for expiring, revocable secret tokens stored only as SHA-256 or SHA-512 hashes: mint once, validate, revoke, scope, prune.",
   "license": "MIT",
   "type": "module",
