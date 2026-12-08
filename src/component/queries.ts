@@ -1,33 +1,50 @@
 import { ConvexError, v } from "convex/values";
-import { query } from "./_generated/server.js";
-import { tokenMetadata, validateResult } from "./validators.js";
+
 import { LIST_LIMIT_MAX } from "../shared.js";
 
+import type { Doc } from "./_generated/dataModel.js";
+import { query } from "./_generated/server.js";
+import { tokenMetadata, validateResult } from "./validators.js";
+
+type TokenRow = Doc<"tokens">;
+
+/** `resourceRef` as an optional key: present only when the row has one. */
+function refOf(row: TokenRow): { resourceRef?: string } {
+  return row.resourceRef === undefined ? {} : { resourceRef: row.resourceRef };
+}
+
+/** Project a row to its safe metadata, never `tokenHash`. */
+function toMetadata(row: TokenRow) {
+  return {
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    id: row._id,
+    ...refOf(row),
+    revoked: row.revoked,
+    scope: row.scope,
+  };
+}
+
 /**
- * Validate a token by its hash. Reads the current time from `Date.now()` INSIDE
+ * Check a token by its hash. Reads the current time from `Date.now()` INSIDE
  * the handler — there is no client-supplied `now`, so an expired token cannot be
  * revived by passing a stale timestamp. Returns `{ valid: false }` for unknown,
  * wrong-scope, revoked, or expired tokens.
  */
 export const validate = query({
-  args: { tokenHash: v.string(), scope: v.string() },
-  returns: validateResult,
+  args: { scope: v.string(), tokenHash: v.string() },
   handler: async (ctx, args) => {
     const now = Date.now();
     const row = await ctx.db
       .query("tokens")
       .withIndex("by_hash", (q) => q.eq("tokenHash", args.tokenHash))
       .unique();
-    if (
-      row === null ||
-      row.scope !== args.scope ||
-      row.revoked ||
-      row.expiresAt <= now
-    ) {
+    if (row?.scope !== args.scope || row.revoked || row.expiresAt <= now) {
       return { valid: false };
     }
-    return { valid: true, resourceRef: row.resourceRef };
+    return { ...refOf(row), valid: true as const };
   },
+  returns: validateResult,
 });
 
 /**
@@ -35,17 +52,16 @@ export const validate = query({
  * lifecycle fields — NEVER `tokenHash`. Filters by `scope` and optional
  * `resourceRef` via the `by_scope_resource` index (a bounded lookup, not a
  * table scan). Returns up to `limit` (default 100, ceiling {@link LIST_LIMIT_MAX})
- * rows. An integer `limit` above the ceiling is silently clamped; `limit: 0`
+ * rows. An integer `limit` above the ceiling is clamped without error; `limit: 0`
  * returns an empty array; NaN, `Infinity`, fractions and negative values throw
  * `INVALID_LIMIT`.
  */
 export const list = query({
   args: {
-    scope: v.string(),
-    resourceRef: v.optional(v.string()),
     limit: v.optional(v.number()),
+    resourceRef: v.optional(v.string()),
+    scope: v.string(),
   },
-  returns: v.array(tokenMetadata),
   handler: async (ctx, args) => {
     const requested = args.limit ?? 100;
     if (!Number.isInteger(requested) || requested < 0) {
@@ -63,15 +79,9 @@ export const list = query({
           : q.eq("scope", args.scope).eq("resourceRef", args.resourceRef),
       )
       .take(limit);
-    return rows.map((row) => ({
-      id: row._id,
-      scope: row.scope,
-      resourceRef: row.resourceRef,
-      revoked: row.revoked,
-      expiresAt: row.expiresAt,
-      createdAt: row.createdAt,
-    }));
+    return rows.map((row) => toMetadata(row));
   },
+  returns: v.array(tokenMetadata),
 });
 
 /**
@@ -80,19 +90,12 @@ export const list = query({
  */
 export const getMetadata = query({
   args: { id: v.id("tokens") },
-  returns: v.union(tokenMetadata, v.null()),
   handler: async (ctx, args) => {
     const row = await ctx.db.get("tokens", args.id);
     if (row === null) {
       return null;
     }
-    return {
-      id: row._id,
-      scope: row.scope,
-      resourceRef: row.resourceRef,
-      revoked: row.revoked,
-      expiresAt: row.expiresAt,
-      createdAt: row.createdAt,
-    };
+    return toMetadata(row);
   },
+  returns: v.union(tokenMetadata, v.null()),
 });

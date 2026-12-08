@@ -56,7 +56,8 @@ code. The links below to `./` paths are files inside the installed package.
 
 ## Examples
 
-- [Example component wrapper](https://github.com/vllnt/convex-tokens/blob/main/example/convex/example.ts): Host-app wrapper functions
+- [Example mutations](https://github.com/vllnt/convex-tokens/blob/main/example/convex/mutations.ts): Host-app wrapper mutations
+- [Example queries](https://github.com/vllnt/convex-tokens/blob/main/example/convex/queries.ts): Host-app wrapper queries
 - [Example tests](https://github.com/vllnt/convex-tokens/blob/main/example/convex/example.test.ts): Simulated usage coverage with `convex-test`
 
 ## Optional

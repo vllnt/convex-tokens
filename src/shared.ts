@@ -59,9 +59,14 @@ export async function hashToken(
 ): Promise<string> {
   const bytes = new TextEncoder().encode(raw);
   const digest = await crypto.subtle.digest(algo, bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  return toHex(new Uint8Array(digest));
+}
+
+/** Lowercase hex, two characters per byte. */
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
 }
 
 /** Most bytes one `crypto.getRandomValues` call may fill (Web Crypto limit). */
@@ -83,37 +88,45 @@ export function generateToken(bytes = DEFAULT_TOKEN_BYTES): string {
       message: "tokenBytes must be an integer >= 1.",
     });
   }
-  const buf = new Uint8Array(bytes);
   // Web Crypto fills at most 65 536 bytes per call (QuotaExceededError above).
-  for (let offset = 0; offset < bytes; offset += MAX_RANDOM_BYTES_PER_CALL) {
-    crypto.getRandomValues(
-      buf.subarray(offset, offset + MAX_RANDOM_BYTES_PER_CALL),
-    );
-  }
-  return Array.from(buf)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  const chunks = Array.from(
+    { length: Math.ceil(bytes / MAX_RANDOM_BYTES_PER_CALL) },
+    (_, index) =>
+      crypto.getRandomValues(
+        new Uint8Array(
+          Math.min(
+            MAX_RANDOM_BYTES_PER_CALL,
+            bytes - index * MAX_RANDOM_BYTES_PER_CALL,
+          ),
+        ),
+      ),
+  );
+  return chunks.map((chunk) => toHex(chunk)).join("");
 }
+
+/** The limits {@link clampTtl} applies. */
+export type TtlBounds = {
+  /** Used when `ttlMs` is not finite. */
+  fallbackMs: number;
+  /** Upper bound. */
+  maxMs: number;
+  /** Lower bound (also the ultimate finite fallback). */
+  minMs: number;
+};
 
 /**
  * Clamp `ttlMs` into `[minMs, maxMs]`. A non-finite `ttlMs` (NaN / Infinity)
  * falls back to `fallbackMs`; a non-finite `fallbackMs` falls back to `minMs`.
  * The result is finite whenever `maxMs > 0` (`mint` rejects any other
  * `maxTtlMs`), so a malformed request can never produce a non-finite
- * `expiresAt`. It is >= `minMs` unless `maxMs` is lower: the ceiling wins.
+ * `expiresAt`. The result is >= `minMs` unless `maxMs` is lower: the ceiling wins.
  *
  * @param ttlMs - Requested lifetime in ms.
- * @param minMs - Lower bound (also the ultimate finite fallback).
- * @param maxMs - Upper bound.
- * @param fallbackMs - Used when `ttlMs` is not finite.
+ * @param bounds - `minMs`, `maxMs` and `fallbackMs`; see {@link TtlBounds}.
  * @returns The clamped, finite TTL.
  */
-export function clampTtl(
-  ttlMs: number,
-  minMs: number,
-  maxMs: number,
-  fallbackMs: number,
-): number {
+export function clampTtl(ttlMs: number, bounds: TtlBounds): number {
+  const { fallbackMs, maxMs, minMs } = bounds;
   const fallback = Number.isFinite(fallbackMs) ? fallbackMs : minMs;
   const ttl = Number.isFinite(ttlMs) ? ttlMs : fallback;
   return Math.min(maxMs, Math.max(minMs, ttl));
