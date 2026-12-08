@@ -584,3 +584,11 @@ describe("tokens — client mint failure codes", () => {
     expect(await t.query(api.queries.list, { limit: 1000 })).toEqual([]);
   });
 });
+
+test("mint returns token before id (key order is runtime behavior)", async () => {
+  const t = setup();
+  const keys = await t.run(async (ctx) =>
+    Object.keys(await new Tokens(components.tokens).mint(ctx)),
+  );
+  expect(keys).toEqual(["token", "id"]);
+});

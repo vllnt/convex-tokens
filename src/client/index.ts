@@ -183,7 +183,8 @@ export class Tokens {
       tokenHash,
       ttlMs: opts.ttlMs ?? this.defaultTtlMs,
     });
-    return { id, token: raw };
+    // eslint-disable-next-line perfectionist/sort-objects -- key order of the published mint result is runtime behavior (Object.keys, JSON), kept as on main
+    return { token: raw, id };
   }
 
   // eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts, whose text this change keeps as is
@@ -260,5 +261,9 @@ export class Tokens {
   }
 }
 
-// eslint-disable-next-line unicorn/prefer-export-from -- the re-export form ships in dist/client/index.d.ts; this change keeps it
-export type { MintResult, TokenMetadata, TokensOptions, ValidateResult };
+export {
+  type MintResult,
+  type TokenMetadata,
+  type TokensOptions,
+  type ValidateResult,
+} from "./types.js";
