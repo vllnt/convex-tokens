@@ -4,6 +4,7 @@
 // runs the README's test example against the installed package. Run after
 // `pnpm build`.
 import { execFileSync } from "node:child_process";
+import console from "node:console";
 import {
   existsSync,
   mkdirSync,
@@ -40,15 +41,15 @@ if (
 )
   throw new Error("pnpm-workspace.yaml lacks the release-age gate");
 const temporary = mkdtempSync(join(tmpdir(), "tokens-consumer-"));
-/** @param {string} command @param {string[]} args @param {string} [cwd] */
-const run = (command, args, cwd = temporary) =>
-  execFileSync(command, args, { cwd, stdio: "inherit" });
+/** @param {string} command @param {string[]} arguments_ @param {string} [cwd] */
+const run = (command, arguments_, cwd = temporary) =>
+  execFileSync(command, arguments_, { cwd, stdio: "inherit" });
 /** @param {Record<string, string>} files */
 const write = (files) => {
-  for (const [path, text] of Object.entries(files)) {
+  Object.entries(files).forEach(([path, text]) => {
     mkdirSync(dirname(join(temporary, path)), { recursive: true });
     writeFileSync(join(temporary, path), text);
-  }
+  });
 };
 /** @param {string} module @param {string[]} files @param {string[]} [extra] */
 const typecheck = (module, files, extra = []) =>
@@ -103,8 +104,16 @@ try {
 
   // Agents read the bundled docs from node_modules, so they must ship.
   const installed = join(temporary, "node_modules", name);
-  const docs = ["README.md", "CHANGELOG.md", "LICENSE", "llms.txt", "docs/API.md"];
-  const missing = docs.filter((file) => !existsSync(join(installed, file)));
+  const documents = [
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "llms.txt",
+    "docs/API.md",
+  ];
+  const missing = documents.filter(
+    (file) => !existsSync(join(installed, file)),
+  );
   if (missing.length > 0)
     throw new Error(`tarball is missing ${missing.join(", ")}`);
 
@@ -139,6 +148,22 @@ export default defineSchema({ notes: defineTable({ body: v.string() }) });
     examples,
   );
   write({
+    // Types the export surface the README does not exercise.
+    "consumer.tsx": `
+import { Tokens, type TokenMetadata, type ValidateResult } from "${name}";
+import type { ComponentApi } from "${name}/_generated/component";
+import config from "${name}/convex.config";
+import { useTokens } from "${name}/react";
+import { defineApp, type FunctionReference } from "convex/server";
+declare const component: ComponentApi;
+declare const listRef: FunctionReference<"query", "public", { scope?: string; resourceRef: string }, TokenMetadata[]>;
+const client = new Tokens(component, { defaultScope: "invite" });
+const app = defineApp();
+app.use(config);
+export function Count() { return <p>{useTokens(listRef, { resourceRef: "u" })?.length}</p>; }
+export const isValid = (result: ValidateResult) => (result.valid ? result.resourceRef : undefined);
+void client;
+`,
     // register(t) at runtime beside a host table, through the README's functions.
     "convex/host.test.ts": `
 /// <reference types="vite/client" />
@@ -159,22 +184,6 @@ test("the installed package mounts beside a host table, mints and validates", as
   expect(notes.map((note) => note.body)).toEqual(["host row"]);
 });
 `,
-    // Types the export surface the README does not exercise.
-    "consumer.tsx": `
-import { Tokens, type TokenMetadata, type ValidateResult } from "${name}";
-import type { ComponentApi } from "${name}/_generated/component";
-import config from "${name}/convex.config";
-import { useTokens } from "${name}/react";
-import { defineApp, type FunctionReference } from "convex/server";
-declare const component: ComponentApi;
-declare const listRef: FunctionReference<"query", "public", { scope?: string; resourceRef: string }, TokenMetadata[]>;
-const client = new Tokens(component, { defaultScope: "invite" });
-const app = defineApp();
-app.use(config);
-export function Count() { return <p>{useTokens(listRef, { resourceRef: "u" })?.length}</p>; }
-export const isValid = (result: ValidateResult) => (result.valid ? result.resourceRef : undefined);
-void client;
-`,
     // register accepts a host schema with its own tables and a custom mount name.
     "registration.ts": `
 import { register } from "${name}/test";
@@ -188,16 +197,15 @@ register(convexTest(host, {}), "custom");
   typecheck(
     "ESNext",
     [...readmeFiles, "convex/host.test.ts", "consumer.tsx", "registration.ts"],
-    [
-      "--types",
-      "vite/client,node",
-    ],
+    ["--types", "vite/client,node"],
   );
   // `./test` ships TypeScript source, so it must also compile for NodeNext consumers.
   typecheck("NodeNext", ["registration.ts"], ["--types", "vite/client,node"]);
   // The README's own vitest.config.mts runs its test example and host.test.ts.
   run("pnpm", ["exec", "vitest", "run"]);
-  console.log(`OK    package test: ${name}@${version} installs, imports, type-checks and runs`);
+  console.info(
+    `OK    package test: ${name}@${version} installs, imports, type-checks and runs`,
+  );
 } finally {
   rmSync(temporary, { force: true, recursive: true });
 }

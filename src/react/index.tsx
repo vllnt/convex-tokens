@@ -1,3 +1,4 @@
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts, whose text this change keeps as is
 /**
  * Optional, tree-shakeable React front-tooling for `@vllnt/convex-tokens`.
  *
@@ -14,8 +15,9 @@
  * here.
  */
 
-import type { FunctionReference } from "convex/server";
 import { useQuery } from "convex/react";
+import type { FunctionReference } from "convex/server";
+
 import type { TokenMetadata } from "../client/types.js";
 
 /**
@@ -32,10 +34,10 @@ export function useTokens(
   listRef: FunctionReference<
     "query",
     "public",
-    { scope?: string; resourceRef: string },
+    { resourceRef: string; scope?: string },
     TokenMetadata[]
   >,
-  args: { scope?: string; resourceRef: string },
+  args: { resourceRef: string; scope?: string },
 ): TokenMetadata[] | undefined {
   return useQuery(listRef, args);
 }

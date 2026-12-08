@@ -3,15 +3,16 @@
  * {@link hashToken}. These run in the global edge-runtime environment.
  *
  * Property-style coverage:
- * - `generateToken(bytes)` always produces exactly `2 * bytes` lowercase hex chars.
+ * - `generateToken(bytes)` always produces `2 * bytes` lowercase hex chars.
  * - `hashToken("")` does not throw; it returns a valid hex string.
  */
 
 import { describe, expect, test } from "vitest";
+
 import { generateToken, hashToken } from "./shared.js";
 
 describe("generateToken — property tests", () => {
-  test("default byte count yields 48 hex chars (24 bytes * 2)", async () => {
+  test("default byte count yields 48 hex chars (24 bytes * 2)", () => {
     const token = generateToken();
     expect(token).toHaveLength(48);
     expect(token).toMatch(/^[0-9a-f]+$/);
@@ -51,7 +52,9 @@ describe("generateToken — invalid byte counts", () => {
   for (const bytes of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
     test(`generateToken(${bytes}) throws instead of returning a weak token`, () => {
       expect(() => generateToken(bytes)).toThrow(
-        expect.objectContaining({ data: expect.objectContaining({ code: "INVALID_TOKEN_BYTES" }) }),
+        expect.objectContaining({
+          data: expect.objectContaining({ code: "INVALID_TOKEN_BYTES" }),
+        }),
       );
     });
   }

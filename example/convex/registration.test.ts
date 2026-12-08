@@ -2,8 +2,10 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
-import { api } from "./_generated/api";
+
 import { register } from "../../src/test";
+
+import { api } from "./_generated/api";
 
 /** A host app with a table of its own, unlike the example's empty schema. */
 const hostSchema = defineSchema({
@@ -20,11 +22,13 @@ test("register mounts the component beside a host schema with its own table", as
   await t.run(async (ctx) => {
     await ctx.db.insert("notes", { body: "host row" });
   });
-  const { token } = await t.mutation(api.example.mint, { resourceRef: "u1" });
-  expect(await t.query(api.example.validate, { token })).toEqual({
-    valid: true,
+  const { token } = await t.mutation(api.mutations.mint, { resourceRef: "u1" });
+  expect(await t.query(api.queries.validate, { token })).toEqual({
     resourceRef: "u1",
+    valid: true,
   });
-  const notes = await t.run(async (ctx) => await ctx.db.query("notes").collect());
+  const notes = await t.run(
+    async (ctx) => await ctx.db.query("notes").collect(),
+  );
   expect(notes.map((note) => note.body)).toEqual(["host row"]);
 });

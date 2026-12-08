@@ -3,11 +3,12 @@
 import type { HashAlgo } from "../shared.js";
 
 /** Result of minting a token. `token` is the raw secret — shown ONCE, never stored. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the emitted .d.ts; changing it waits for the next major
 export interface MintResult {
-  /** The raw token. Hand it to the caller now; the component keeps only its hash. */
-  token: string;
   /** The component-side id of the minted token record (use it with `getMetadata`). */
   id: string;
+  /** The raw token. Hand it to the caller now; the component keeps only its hash. */
+  token: string;
 }
 
 /**
@@ -20,41 +21,42 @@ export interface MintResult {
  *   The failed branch structurally cannot carry `resourceRef`.
  */
 export type ValidateResult =
-  | { valid: true; resourceRef?: string }
-  | { valid: false };
+  { resourceRef?: string; valid: true } | { valid: false };
 
 /**
  * Safe, leak-free metadata for one token — what a management UI may display.
  * NEVER includes `tokenHash`.
  */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the emitted .d.ts; changing it waits for the next major
 export interface TokenMetadata {
+  /** Creation timestamp (ms since epoch). */
+  createdAt: number;
+  /** Expiry timestamp (ms since epoch). */
+  expiresAt: number;
   /** The component-side id of the token record. */
   id: string;
-  /** The token's namespace. */
-  scope: string;
   /** The opaque host-owned reference, if the token carries one. */
   resourceRef?: string;
   /** Whether the token has been revoked. */
   revoked: boolean;
-  /** Expiry timestamp (ms since epoch). */
-  expiresAt: number;
-  /** Creation timestamp (ms since epoch). */
-  createdAt: number;
+  /** The token's namespace. */
+  scope: string;
 }
 
 /** Construction options for the {@link Tokens} client. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the emitted .d.ts; changing it waits for the next major
 export interface TokensOptions {
   /** Namespace applied when a call omits `scope`. Default `"global"`. */
   defaultScope?: string;
   /** Lifetime applied when `mint` omits `ttlMs`, in ms. Default 24h. */
   defaultTtlMs?: number;
-  /** Ceiling a requested TTL is clamped to, in ms. Default 30d. */
-  maxTtlMs?: number;
-  /** Entropy of a generated raw token, in bytes. Default 24. */
-  tokenBytes?: number;
   /**
    * Digest algorithm for hashing tokens. Fixed per mount — changing it
    * invalidates every existing hash. Default `"SHA-256"`.
    */
   hashAlgo?: HashAlgo;
+  /** Ceiling a requested TTL is clamped to, in ms. Default 30d. */
+  maxTtlMs?: number;
+  /** Entropy of a generated raw token, in bytes. Default 24. */
+  tokenBytes?: number;
 }

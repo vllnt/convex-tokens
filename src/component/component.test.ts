@@ -1,7 +1,17 @@
 import { getFunctionName } from "convex/server";
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
+
 import { LIST_LIMIT_MAX, MIN_TTL_MS, PRUNE_BATCH } from "../shared.js";
+
 import { api, internal } from "./_generated/api.js";
 import crons from "./crons.js";
 import schema from "./schema.js";
@@ -20,11 +30,11 @@ async function mint(
   ttlMs = 86_400_000,
 ) {
   return await t.mutation(api.mutations.mint, {
-    tokenHash,
-    scope: "global",
-    ttlMs,
     defaultTtlMs: 86_400_000,
     maxTtlMs: LONG_TTL,
+    scope: "global",
+    tokenHash,
+    ttlMs,
   });
 }
 
@@ -51,31 +61,59 @@ describe("tokens component — cron sweep", () => {
     const t = setup();
     const freshHash = `b${"a".repeat(63)}`;
     const staleId = await mint(t, HASH, LONG_TTL);
-    await t.mutation(api.mutations.revoke, { tokenHash: HASH, scope: "global" });
+    await t.mutation(api.mutations.revoke, {
+      scope: "global",
+      tokenHash: HASH,
+    });
     vi.setSystemTime(Date.now() + 86_400_000 + 1);
     const freshId = await mint(t, freshHash, LONG_TTL);
     await t.mutation(api.mutations.revoke, {
-      tokenHash: freshHash,
       scope: "global",
+      tokenHash: freshHash,
     });
     await t.mutation(internal.mutations.pruneExpired, {});
     expect(await t.query(api.queries.getMetadata, { id: staleId })).toBeNull();
-    expect(await t.query(api.queries.getMetadata, { id: freshId })).not.toBeNull();
+    expect(
+      await t.query(api.queries.getMetadata, { id: freshId }),
+    ).not.toBeNull();
   });
 
   test("self-reschedules until a backlog is drained", async () => {
     const t = setup();
-    for (let i = 0; i < 257; i++) {
-      await mint(t, i.toString(16).padStart(64, "0"));
+    for (const index of Array.from({ length: 257 }).keys()) {
+      await mint(t, index.toString(16).padStart(64, "0"));
     }
     vi.setSystemTime(Date.now() + 365 * 86_400_000);
     await t.mutation(internal.mutations.pruneExpired, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(
-      await t.query(api.queries.list, { scope: "global", limit: 1000 }),
+      await t.query(api.queries.list, { limit: 1000, scope: "global" }),
     ).toHaveLength(0);
   });
 });
+
+async function rowCount(t: ReturnType<typeof setup>): Promise<number> {
+  const rows = await t.run((ctx) => ctx.db.query("tokens").collect());
+  return rows.length;
+}
+
+async function insertMany(
+  t: ReturnType<typeof setup>,
+  count: number,
+  expiresAt: number,
+): Promise<void> {
+  await t.run(async (ctx) => {
+    for (const index of Array.from({ length: count }).keys()) {
+      await ctx.db.insert("tokens", {
+        createdAt: Date.now(),
+        expiresAt,
+        revoked: false,
+        scope: "global",
+        tokenHash: index.toString(16).padStart(64, "0"),
+      });
+    }
+  });
+}
 
 async function codeOf(promise: Promise<unknown>): Promise<unknown> {
   try {
@@ -88,11 +126,11 @@ async function codeOf(promise: Promise<unknown>): Promise<unknown> {
 
 describe("tokens component — input validation", () => {
   const base = {
-    tokenHash: HASH,
-    scope: "global",
-    ttlMs: 86_400_000,
     defaultTtlMs: 86_400_000,
     maxTtlMs: LONG_TTL,
+    scope: "global",
+    tokenHash: HASH,
+    ttlMs: 86_400_000,
   };
 
   test("mint rejects an empty scope", async () => {
@@ -120,7 +158,9 @@ describe("tokens component — input validation", () => {
       );
       expect(code).toBe("INVALID_TTL");
     }
-    expect(await t.query(api.queries.list, { scope: "global" })).toHaveLength(0);
+    expect(await t.query(api.queries.list, { scope: "global" })).toHaveLength(
+      0,
+    );
   });
 
   test("mint rejects a second token with the same hash", async () => {
@@ -128,10 +168,12 @@ describe("tokens component — input validation", () => {
     await t.mutation(api.mutations.mint, base);
     const code = await codeOf(t.mutation(api.mutations.mint, base));
     expect(code).toBe("DUPLICATE_TOKEN_HASH");
-    expect(await t.query(api.queries.list, { scope: "global" })).toHaveLength(1);
-    // validate/revoke use `.unique()` and must keep working for that hash.
+    expect(await t.query(api.queries.list, { scope: "global" })).toHaveLength(
+      1,
+    );
+    // `validate` and `revoke` use `.unique()` and must keep working for that hash.
     expect(
-      await t.query(api.queries.validate, { tokenHash: HASH, scope: "global" }),
+      await t.query(api.queries.validate, { scope: "global", tokenHash: HASH }),
     ).toEqual({ valid: true });
   });
 
@@ -140,7 +182,7 @@ describe("tokens component — input validation", () => {
     const secret = "s3cr3t-raw-token";
     const error = await t
       .mutation(api.mutations.mint, { ...base, tokenHash: secret })
-      .catch((e: unknown) => e as Error);
+      .catch((error_: unknown) => error_ as Error);
     expect(String(error)).not.toContain(secret);
   });
 
@@ -148,7 +190,7 @@ describe("tokens component — input validation", () => {
     const t = setup();
     const error = await t
       .mutation(api.mutations.mint, { ...base, tokenHash: "tooshort" })
-      .catch((e: unknown) => e);
+      .catch((error_: unknown) => error_);
     expect(error).toMatchObject({ data: { code: "INVALID_TOKEN_HASH" } });
     const message = (error as { data: { message: string } }).data.message;
     expect(message).toContain("Tokens client");
@@ -159,43 +201,43 @@ describe("tokens component — input validation", () => {
     const t = setup();
     const id = await t.mutation(api.mutations.mint, {
       ...base,
-      ttlMs: 10,
       maxTtlMs: 30_000,
+      ttlMs: 10,
     });
     const meta = await t.query(api.queries.getMetadata, { id });
-    expect(meta).not.toBeNull();
-    expect(meta!.expiresAt - meta!.createdAt).toBe(30_000);
+    assert(meta !== null, "the minted token has no row");
+    expect(meta.expiresAt - meta.createdAt).toBe(30_000);
   });
 
   test("list rejects a NaN, negative or fractional limit; 0 is allowed", async () => {
     const t = setup();
     for (const limit of [Number.NaN, -1, 1.5]) {
       const code = await codeOf(
-        t.query(api.queries.list, { scope: "global", limit }),
+        t.query(api.queries.list, { limit, scope: "global" }),
       );
       expect(code).toBe("INVALID_LIMIT");
     }
-    expect(await t.query(api.queries.list, { scope: "global", limit: 0 })).toEqual(
-      [],
-    );
+    expect(
+      await t.query(api.queries.list, { limit: 0, scope: "global" }),
+    ).toEqual([]);
   });
 
   test("list clamps a limit above the ceiling to LIST_LIMIT_MAX rows", async () => {
     const t = setup();
     await t.run(async (ctx) => {
-      for (let i = 0; i <= LIST_LIMIT_MAX; i++) {
+      for (const index of Array.from({ length: LIST_LIMIT_MAX + 1 }).keys()) {
         await ctx.db.insert("tokens", {
-          tokenHash: i.toString(16).padStart(64, "0"),
-          scope: "global",
-          revoked: false,
-          expiresAt: Date.now() + LONG_TTL,
           createdAt: Date.now(),
+          expiresAt: Date.now() + LONG_TTL,
+          revoked: false,
+          scope: "global",
+          tokenHash: index.toString(16).padStart(64, "0"),
         });
       }
     });
     const rows = await t.query(api.queries.list, {
-      scope: "global",
       limit: LIST_LIMIT_MAX * 5,
+      scope: "global",
     });
     expect(rows).toHaveLength(LIST_LIMIT_MAX);
   });
@@ -207,7 +249,9 @@ describe("tokens component — input validation", () => {
       t.mutation(api.mutations.prune, { before: Number.NaN }),
     );
     expect(code).toBe("INVALID_BEFORE");
-    expect(await t.query(api.queries.list, { scope: "global" })).toHaveLength(1);
+    expect(await t.query(api.queries.list, { scope: "global" })).toHaveLength(
+      1,
+    );
   });
 });
 
@@ -215,15 +259,15 @@ describe("tokens component — single-use redemption", () => {
   test("of many concurrent revokes of one token exactly one wins", async () => {
     const t = setup();
     await t.mutation(api.mutations.mint, {
-      tokenHash: HASH,
-      scope: "global",
-      ttlMs: 86_400_000,
       defaultTtlMs: 86_400_000,
       maxTtlMs: LONG_TTL,
+      scope: "global",
+      tokenHash: HASH,
+      ttlMs: 86_400_000,
     });
     const results = await Promise.all(
       Array.from({ length: 8 }, () =>
-        t.mutation(api.mutations.revoke, { tokenHash: HASH, scope: "global" }),
+        t.mutation(api.mutations.revoke, { scope: "global", tokenHash: HASH }),
       ),
     );
     expect(results.filter(Boolean)).toHaveLength(1);
@@ -232,18 +276,14 @@ describe("tokens component — single-use redemption", () => {
 
 describe("tokens component — mint length caps", () => {
   const base = {
-    tokenHash: HASH,
-    scope: "global",
-    ttlMs: 86_400_000,
     defaultTtlMs: 86_400_000,
     maxTtlMs: LONG_TTL,
+    scope: "global",
+    tokenHash: HASH,
+    ttlMs: 86_400_000,
   };
   // Outside the BMP: one emoji is two UTF-16 code units (`"😀".length === 2`).
   const EMOJI = "\u{1F600}";
-
-  async function rowCount(t: ReturnType<typeof setup>) {
-    return (await t.run((ctx) => ctx.db.query("tokens").collect())).length;
-  }
 
   test("tokenHash: exactly 128 hex chars (SHA-512) passes, 129 throws INVALID_TOKEN_HASH", async () => {
     const t = setup();
@@ -267,8 +307,8 @@ describe("tokens component — mint length caps", () => {
       await codeOf(
         t.mutation(api.mutations.mint, {
           ...base,
-          tokenHash: "b".repeat(64),
           scope: "s".repeat(257),
+          tokenHash: "b".repeat(64),
         }),
       ),
     ).toBe("INVALID_SCOPE");
@@ -284,8 +324,8 @@ describe("tokens component — mint length caps", () => {
       await codeOf(
         t.mutation(api.mutations.mint, {
           ...base,
-          tokenHash: "b".repeat(64),
           resourceRef: "r".repeat(257),
+          tokenHash: "b".repeat(64),
         }),
       ),
     ).toBe("INVALID_RESOURCE_REF");
@@ -298,8 +338,8 @@ describe("tokens component — mint length caps", () => {
     await expect(
       t.mutation(api.mutations.mint, {
         ...base,
-        scope: EMOJI.repeat(128),
         resourceRef: EMOJI.repeat(128),
+        scope: EMOJI.repeat(128),
       }),
     ).resolves.toBeTruthy();
     for (const count of [129, 256]) {
@@ -308,8 +348,8 @@ describe("tokens component — mint length caps", () => {
         await codeOf(
           t.mutation(api.mutations.mint, {
             ...base,
-            tokenHash: "b".repeat(64),
             scope: value,
+            tokenHash: "b".repeat(64),
           }),
         ),
       ).toBe("INVALID_SCOPE");
@@ -317,8 +357,8 @@ describe("tokens component — mint length caps", () => {
         await codeOf(
           t.mutation(api.mutations.mint, {
             ...base,
-            tokenHash: "b".repeat(64),
             resourceRef: value,
+            tokenHash: "b".repeat(64),
           }),
         ),
       ).toBe("INVALID_RESOURCE_REF");
@@ -349,12 +389,12 @@ describe("tokens component — rows stored before the length caps", () => {
     return await t.run(
       async (ctx) =>
         await ctx.db.insert("tokens", {
-          tokenHash,
-          scope: LONG_SCOPE,
+          createdAt: Date.now(),
+          expiresAt: Date.now() + ttlMs,
           resourceRef: LONG_REF,
           revoked: false,
-          expiresAt: Date.now() + ttlMs,
-          createdAt: Date.now(),
+          scope: LONG_SCOPE,
+          tokenHash,
         }),
     );
   }
@@ -363,17 +403,20 @@ describe("tokens component — rows stored before the length caps", () => {
     const t = setup();
     const id = await insertLegacy(t, HASH);
     expect(
-      await t.query(api.queries.validate, { tokenHash: HASH, scope: LONG_SCOPE }),
-    ).toEqual({ valid: true, resourceRef: LONG_REF });
+      await t.query(api.queries.validate, {
+        scope: LONG_SCOPE,
+        tokenHash: HASH,
+      }),
+    ).toEqual({ resourceRef: LONG_REF, valid: true });
     const rows = await t.query(api.queries.list, {
-      scope: LONG_SCOPE,
       resourceRef: LONG_REF,
+      scope: LONG_SCOPE,
     });
     expect(rows.map((row) => row.id)).toEqual([id]);
     expect(await t.query(api.queries.getMetadata, { id })).toMatchObject({
-      scope: LONG_SCOPE,
       resourceRef: LONG_REF,
       revoked: false,
+      scope: LONG_SCOPE,
     });
   });
 
@@ -381,15 +424,21 @@ describe("tokens component — rows stored before the length caps", () => {
     const t = setup();
     const id = await insertLegacy(t, HASH);
     expect(
-      await t.mutation(api.mutations.revoke, { tokenHash: HASH, scope: LONG_SCOPE }),
+      await t.mutation(api.mutations.revoke, {
+        scope: LONG_SCOPE,
+        tokenHash: HASH,
+      }),
     ).toBe(true);
     expect(
-      await t.query(api.queries.validate, { tokenHash: HASH, scope: LONG_SCOPE }),
+      await t.query(api.queries.validate, {
+        scope: LONG_SCOPE,
+        tokenHash: HASH,
+      }),
     ).toEqual({ valid: false });
     expect(await t.query(api.queries.getMetadata, { id })).toMatchObject({
-      scope: LONG_SCOPE,
       resourceRef: LONG_REF,
       revoked: true,
+      scope: LONG_SCOPE,
     });
   });
 
@@ -398,9 +447,13 @@ describe("tokens component — rows stored before the length caps", () => {
     const pruned = await insertLegacy(t, HASH, 86_400_000);
     const swept = await insertLegacy(t, "b".repeat(64), 3 * 86_400_000);
     vi.setSystemTime(Date.now() + 2 * 86_400_000);
-    expect(await t.mutation(api.mutations.prune, { before: Date.now() })).toBe(1);
+    expect(await t.mutation(api.mutations.prune, { before: Date.now() })).toBe(
+      1,
+    );
     expect(await t.query(api.queries.getMetadata, { id: pruned })).toBeNull();
-    expect(await t.query(api.queries.getMetadata, { id: swept })).not.toBeNull();
+    expect(
+      await t.query(api.queries.getMetadata, { id: swept }),
+    ).not.toBeNull();
     vi.setSystemTime(Date.now() + 2 * 86_400_000);
     await t.mutation(internal.mutations.pruneExpired, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -418,30 +471,12 @@ describe("tokens component — documented limits and ordering", () => {
     vi.useRealTimers();
   });
 
-  async function insertMany(
-    t: ReturnType<typeof setup>,
-    count: number,
-    expiresAt: number,
-  ) {
-    await t.run(async (ctx) => {
-      for (let i = 0; i < count; i++) {
-        await ctx.db.insert("tokens", {
-          tokenHash: i.toString(16).padStart(64, "0"),
-          scope: "global",
-          revoked: false,
-          expiresAt,
-          createdAt: Date.now(),
-        });
-      }
-    });
-  }
-
   test("the daily cron runs pruneExpired every 24 hours", () => {
     expect(Object.values(crons.crons)).toEqual([
       {
-        name: getFunctionName(internal.mutations.pruneExpired),
         args: [{}],
-        schedule: { type: "interval", hours: 24 },
+        name: getFunctionName(internal.mutations.pruneExpired),
+        schedule: { hours: 24, type: "interval" },
       },
     ]);
     expect(Object.keys(crons.crons)).toEqual([
@@ -452,25 +487,27 @@ describe("tokens component — documented limits and ordering", () => {
   test("list returns 100 rows by default when more exist", async () => {
     const t = setup();
     await insertMany(t, 101, Date.now() + LONG_TTL);
-    expect(await t.query(api.queries.list, { scope: "global" })).toHaveLength(100);
+    expect(await t.query(api.queries.list, { scope: "global" })).toHaveLength(
+      100,
+    );
     expect(
-      await t.query(api.queries.list, { scope: "global", limit: 101 }),
+      await t.query(api.queries.list, { limit: 101, scope: "global" }),
     ).toHaveLength(101);
   });
 
   test("list orders rows without a resourceRef first, then by resourceRef, oldest first", async () => {
     const t = setup();
     const ids: Record<string, string> = {};
-    const refs = ["b1", "a1", "none", "a2", "b2"];
-    for (const [i, key] of refs.entries()) {
-      vi.setSystemTime(Date.now() + 1_000);
+    const references = ["b1", "a1", "none", "a2", "b2"];
+    for (const [index, key] of references.entries()) {
+      vi.setSystemTime(Date.now() + 1000);
       ids[key] = await t.mutation(api.mutations.mint, {
-        tokenHash: i.toString(16).padStart(64, "0"),
         scope: "global",
+        tokenHash: index.toString(16).padStart(64, "0"),
         ...(key === "none" ? {} : { resourceRef: key.slice(0, 1) }),
-        ttlMs: 86_400_000,
         defaultTtlMs: 86_400_000,
         maxTtlMs: LONG_TTL,
+        ttlMs: 86_400_000,
       });
     }
     const rows = await t.query(api.queries.list, { scope: "global" });
@@ -490,10 +527,11 @@ describe("tokens component — documented limits and ordering", () => {
 
   test("a ttlMs of 0 or below is raised to the 60 000 ms floor without an error", async () => {
     const t = setup();
-    for (const [i, ttlMs] of [0, -5].entries()) {
-      const id = await mint(t, i.toString(16).padStart(64, "0"), ttlMs);
+    for (const [index, ttlMs] of [0, -5].entries()) {
+      const id = await mint(t, index.toString(16).padStart(64, "0"), ttlMs);
       const meta = await t.query(api.queries.getMetadata, { id });
-      expect(meta!.expiresAt - meta!.createdAt).toBe(MIN_TTL_MS);
+      assert(meta !== null, "the minted token has no row");
+      expect(meta.expiresAt - meta.createdAt).toBe(MIN_TTL_MS);
     }
   });
 });

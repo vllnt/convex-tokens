@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+
 import {
   clampTtl,
   DEFAULT_HASH_ALGO,
@@ -42,46 +43,32 @@ describe("shared — generateToken", () => {
   });
 });
 
+const BOUNDS = {
+  fallbackMs: DEFAULT_TTL_MS,
+  maxMs: DEFAULT_MAX_TTL_MS,
+  minMs: MIN_TTL_MS,
+};
+
 describe("shared — clampTtl", () => {
   test("clamps below min up to min", () => {
-    expect(clampTtl(0, MIN_TTL_MS, DEFAULT_MAX_TTL_MS, DEFAULT_TTL_MS)).toBe(
-      MIN_TTL_MS,
-    );
+    expect(clampTtl(0, BOUNDS)).toBe(MIN_TTL_MS);
   });
   test("leaves an in-range value untouched", () => {
-    expect(
-      clampTtl(DEFAULT_TTL_MS, MIN_TTL_MS, DEFAULT_MAX_TTL_MS, DEFAULT_TTL_MS),
-    ).toBe(DEFAULT_TTL_MS);
+    expect(clampTtl(DEFAULT_TTL_MS, BOUNDS)).toBe(DEFAULT_TTL_MS);
   });
   test("clamps above max down to max", () => {
-    expect(
-      clampTtl(
-        DEFAULT_MAX_TTL_MS * 2,
-        MIN_TTL_MS,
-        DEFAULT_MAX_TTL_MS,
-        DEFAULT_TTL_MS,
-      ),
-    ).toBe(DEFAULT_MAX_TTL_MS);
+    expect(clampTtl(DEFAULT_MAX_TTL_MS * 2, BOUNDS)).toBe(DEFAULT_MAX_TTL_MS);
   });
   test("falls back to fallbackMs (then clamps) for NaN", () => {
-    expect(
-      clampTtl(Number.NaN, MIN_TTL_MS, DEFAULT_MAX_TTL_MS, DEFAULT_TTL_MS),
-    ).toBe(DEFAULT_TTL_MS);
+    expect(clampTtl(Number.NaN, BOUNDS)).toBe(DEFAULT_TTL_MS);
   });
   test("falls back to fallbackMs for Infinity", () => {
-    expect(
-      clampTtl(
-        Number.POSITIVE_INFINITY,
-        MIN_TTL_MS,
-        DEFAULT_MAX_TTL_MS,
-        DEFAULT_TTL_MS,
-      ),
-    ).toBe(DEFAULT_TTL_MS);
+    expect(clampTtl(Number.POSITIVE_INFINITY, BOUNDS)).toBe(DEFAULT_TTL_MS);
   });
   test("falls back to minMs when BOTH ttlMs and fallbackMs are non-finite", () => {
-    expect(
-      clampTtl(Number.NaN, MIN_TTL_MS, DEFAULT_MAX_TTL_MS, Number.NaN),
-    ).toBe(MIN_TTL_MS);
+    expect(clampTtl(Number.NaN, { ...BOUNDS, fallbackMs: Number.NaN })).toBe(
+      MIN_TTL_MS,
+    );
   });
 });
 

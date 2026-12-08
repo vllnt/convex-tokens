@@ -10,7 +10,7 @@ import { v } from "convex/values";
  *   The failed branch structurally cannot carry `resourceRef`.
  */
 export const validateResult = v.union(
-  v.object({ valid: v.literal(true), resourceRef: v.optional(v.string()) }),
+  v.object({ resourceRef: v.optional(v.string()), valid: v.literal(true) }),
   v.object({ valid: v.literal(false) }),
 );
 
@@ -19,10 +19,10 @@ export const validateResult = v.union(
  * includes `tokenHash` — only lifecycle metadata a UI may display.
  */
 export const tokenMetadata = v.object({
+  createdAt: v.number(),
+  expiresAt: v.number(),
   id: v.id("tokens"),
-  scope: v.string(),
   resourceRef: v.optional(v.string()),
   revoked: v.boolean(),
-  expiresAt: v.number(),
-  createdAt: v.number(),
+  scope: v.string(),
 });

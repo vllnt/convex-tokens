@@ -9,12 +9,12 @@ import { v } from "convex/values";
  */
 export default defineSchema({
   tokens: defineTable({
-    tokenHash: v.string(),
-    scope: v.string(),
+    createdAt: v.number(),
+    expiresAt: v.number(),
     resourceRef: v.optional(v.string()),
     revoked: v.boolean(),
-    expiresAt: v.number(),
-    createdAt: v.number(),
+    scope: v.string(),
+    tokenHash: v.string(),
   })
     .index("by_hash", ["tokenHash"])
     .index("by_expires", ["expiresAt"])

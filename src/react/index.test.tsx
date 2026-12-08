@@ -5,19 +5,22 @@
  *
  * Runs under Node (per-file pragma above; the global vitest env is
  * edge-runtime). `convex/react` is mocked so `useTokens` is exercised in
- * isolation — we assert it is a thin pass-through to `useQuery` and that its
+ * isolation — we assert it passes straight through to `useQuery` and that its
  * returned METADATA carries no secret/hash field (the no-leak contract).
  * The hook renders once inside a real React component through
  * `react-dom/server`, so no DOM is needed.
  */
 
 import { createElement } from "react";
+
+import { useQuery } from "convex/react";
+import type { FunctionReference } from "convex/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
-import type { FunctionReference } from "convex/server";
-import { useQuery } from "convex/react";
-import { useTokens } from "./index.js";
+
 import type { TokenMetadata } from "../client/types.js";
+
+import { useTokens } from "./index.js";
 
 vi.mock("convex/react", () => ({ useQuery: vi.fn() }));
 
@@ -26,18 +29,17 @@ const useQueryMock = vi.mocked(useQuery);
 type ListRef = FunctionReference<
   "query",
   "public",
-  { scope?: string; resourceRef: string },
+  { resourceRef: string; scope?: string },
   TokenMetadata[]
 >;
 
 const listRef = "tokens.list" as unknown as ListRef;
 
 /** Renders `hook` once in a component and returns what it returned. */
-function renderHook<T>(hook: () => T): { result: { current: T | undefined } } {
-  const result: { current: T | undefined } = { current: undefined };
-  function Probe(): null {
+function renderHook<T>(hook: () => T): { result: { current?: T } } {
+  const result: { current?: T } = {};
+  function Probe(): undefined {
     result.current = hook();
-    return null;
   }
   renderToStaticMarkup(createElement(Probe));
   return { result };
@@ -45,12 +47,12 @@ function renderHook<T>(hook: () => T): { result: { current: T | undefined } } {
 
 function makeMetadata(): TokenMetadata {
   return {
+    createdAt: 1_699_000_000_000,
+    expiresAt: 1_700_000_000_000,
     id: "tok_1",
-    scope: "global",
     resourceRef: "user_1",
     revoked: false,
-    expiresAt: 1_700_000_000_000,
-    createdAt: 1_699_000_000_000,
+    scope: "global",
   };
 }
 
@@ -59,7 +61,7 @@ describe("useTokens", () => {
     const data = [makeMetadata()];
     useQueryMock.mockReturnValue(data);
 
-    const args = { scope: "global", resourceRef: "user_1" };
+    const args = { resourceRef: "user_1", scope: "global" };
     const { result } = renderHook(() => useTokens(listRef, args));
 
     expect(useQueryMock).toHaveBeenCalledTimes(1);
@@ -68,7 +70,8 @@ describe("useTokens", () => {
   });
 
   test("returns undefined while the query loads", () => {
-    useQueryMock.mockReturnValue(undefined);
+    // A reset mock returns undefined, as `useQuery` does while loading.
+    useQueryMock.mockReset();
 
     const { result } = renderHook(() =>
       useTokens(listRef, { resourceRef: "user_1" }),
@@ -94,7 +97,14 @@ describe("useTokens", () => {
     expect(keys).not.toContain("rawToken");
     expect(keys).not.toContain("secret");
     expect(keys.sort()).toEqual(
-      ["createdAt", "expiresAt", "id", "resourceRef", "revoked", "scope"].sort(),
+      [
+        "createdAt",
+        "expiresAt",
+        "id",
+        "resourceRef",
+        "revoked",
+        "scope",
+      ].sort(),
     );
   });
 });

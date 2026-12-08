@@ -243,7 +243,10 @@ function checkCode(texts) {
       const extension = block.lang === "tsx" ? "tsx" : "m?ts";
       const comment = new RegExp(String.raw`^// (\S+\.${extension})\n`, "u");
       const path = comment.exec(block.code)?.[1];
-      assert.ok(path, `${where} must start with a // <path>.${block.lang} comment`);
+      assert.ok(
+        path,
+        `${where} must start with a // <path>.${block.lang} comment`,
+      );
       return { code: block.code, path };
     });
 }
@@ -459,7 +462,7 @@ function checkIdentity(texts, parts, metadata) {
   const title = readme.indexOf("\n");
   const intro = readme
     .slice(title, readme.indexOf("\n## ", title))
-    .replace(
+    .replaceAll(
       /!\[[^\]]*\]\(https:\/\/raw\.githubusercontent\.com\/vllnt\/[^)]+\/\.github\/assets\/thumbnail\.png\)/g,
       "",
     )
@@ -544,9 +547,7 @@ export function writeHost(consumer, stubs, examples) {
   files.forEach(([path = "", code = ""]) => {
     const copies = seen.filter((file) => file === path).length;
     const target =
-      copies === 0
-        ? path
-        : path.replace(/\.(tsx?)$/u, `.${String(copies)}.$1`);
+      copies === 0 ? path : path.replace(/\.(tsx?)$/u, `.${String(copies)}.$1`);
     seen.push(path);
     written.push(target);
     mkdirSync(dirname(join(consumer, target)), { recursive: true });
